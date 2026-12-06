@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from kubernetes.client.rest import ApiException
 
@@ -309,6 +310,40 @@ class LiveClientSafetyTest(unittest.TestCase):
         self.assertEqual(core.replaced_body["metadata"]["labels"]["owner"], "platform")
         self.assertNotIn("meshTags", core.replaced_body["data"])
 
+    def test_cloud_host_location(self) -> None:
+        for zone, override, expected in [
+            ("Africa/Lagos", "", {"timezone": "Africa/Lagos", "region": "Lagos"}),
+            ("America/Indiana/Knox", "", {"timezone": "America/Indiana/Knox", "region": "Knox"}),
+            ("America/New_York", "", {"timezone": "America/New_York", "region": "New York"}),
+            ("Europe/London", "eu-west-1", {"timezone": "Europe/London", "region": "eu-west-1"}),
+            ("Etc/UTC", "", {"timezone": "Etc/UTC", "region": "unknown"}),
+            ("Etc/GMT+1", "", {"timezone": "Etc/GMT+1", "region": "unknown"}),
+            ("US/Eastern", "", {"timezone": "US/Eastern", "region": "unknown"}),
+            ("right/Africa/Lagos", "", {}),
+            ("localtime", "remote", {"region": "remote"}),
+            (None, "", {}),
+            ("/private/path", "remote", {"region": "remote"}),
+        ]:
+            with (
+                self.subTest(zone=zone),
+                patch.dict("os.environ", {"INFEROPS_CLOUD_REGION": override}),
+                patch.object(k8s_client, "get_localzone_name", return_value=zone),
+            ):
+                self.assertEqual(k8s_client._cloud_host_location(), expected)
+
+    def test_cloud_host_location_rejects_invalid_region(self) -> None:
+        for region in ("Lagos\n", "New\u202eYork", "x" * 129):
+            with self.subTest(region=region), patch.dict("os.environ", {"INFEROPS_CLOUD_REGION": region}):
+                with self.assertRaises(CLIError):
+                    k8s_client._cloud_host_location()
+
+    def test_cloud_host_location_without_os_timezone(self) -> None:
+        with (
+            patch.dict("os.environ", {"INFEROPS_CLOUD_REGION": ""}),
+            patch.object(k8s_client, "get_localzone_name", side_effect=LookupError),
+        ):
+            self.assertEqual(k8s_client._cloud_host_location(), {})
+
     def test_redeem_cloud_token_does_not_send_kube_context(self) -> None:
         captured = {}
         original = k8s_client._cloud_json_request
@@ -324,6 +359,7 @@ class LiveClientSafetyTest(unittest.TestCase):
                 token="bootstrap",
                 cluster=ClusterTarget(namespace="team-a", context="prod-admin"),
                 cluster_name="prod",
+                location={"timezone": "Africa/Lagos", "region": "Lagos"},
                 mesh_mode=None,
             )
         finally:
@@ -332,7 +368,13 @@ class LiveClientSafetyTest(unittest.TestCase):
         self.assertEqual(response, {"ok": True})
         self.assertEqual(
             captured,
-            {"clusterName": "prod", "namespace": "team-a", "meshMode": None},
+            {
+                "clusterName": "prod",
+                "namespace": "team-a",
+                "meshMode": None,
+                "timezone": "Africa/Lagos",
+                "region": "Lagos",
+            },
         )
 
     def test_gpu_list_reports_unknown_when_cluster_pod_list_is_forbidden(self) -> None:

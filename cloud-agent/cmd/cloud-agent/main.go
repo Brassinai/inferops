@@ -509,7 +509,7 @@ func configFromEnvironment() (config, error) {
 		providerAccountID:         strings.TrimSpace(os.Getenv("INFEROPS_PROVIDER_ACCOUNT_ID")),
 		providerClusterID:         strings.TrimSpace(os.Getenv("INFEROPS_PROVIDER_CLUSTER_ID")),
 		namespace:                 strings.TrimSpace(os.Getenv("POD_NAMESPACE")),
-		region:                    getenvDefault("INFEROPS_CLOUD_REGION", "local-dev"),
+		region:                    strings.TrimSpace(os.Getenv("INFEROPS_CLOUD_REGION")),
 		inferopsVersion:           getenvDefault("INFEROPS_VERSION", "unknown"),
 		agentVersion:              getenvDefault("INFEROPS_CLOUD_AGENT_VERSION", "inferops-cloud-agent"),
 		meshProvider:              strings.TrimSpace(os.Getenv("INFEROPS_MESH_PROVIDER")),
@@ -1871,7 +1871,7 @@ func modelDeploymentOfferingWithMetrics(item unstructured.Unstructured, namespac
 		EndpointPath:           endpointPath,
 		CustomEndpointsPresent: customEndpointsPresent,
 		GPU:                    gpu,
-		Region:                 firstNonEmptyString(firstNestedString(status, "region"), firstNestedString(spec, "region"), region, "local-dev"),
+		Region:                 firstNonEmptyString(firstNestedString(status, "region"), firstNestedString(spec, "region"), region),
 		Pricing: pricingSnapshot{
 			Unit:     firstNonEmptyString(firstNestedString(pricingMap, "unit"), "million_input_tokens"),
 			PriceUSD: firstNonEmptyString(firstNestedString(pricingMap, "priceUSD"), firstNestedString(pricingMap, "priceUsd"), "0.01"),

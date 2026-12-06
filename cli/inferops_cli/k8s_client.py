@@ -18,6 +18,9 @@ from urllib.request import Request as URLRequest
 from urllib.request import urlopen
 import uuid
 from typing import Any
+from zoneinfo import ZoneInfo
+
+from tzlocal import get_localzone_name
 
 from .cache_safety import (
     cache_references,
@@ -827,12 +830,14 @@ class LiveKubernetesClient(KubernetesClient):
             or os.environ.get("INFEROPS_CLOUD_API_URL")
             or DEFAULT_CLOUD_API_URL
         )
+        location = _cloud_host_location()
         payload = _normalize_cloud_redeem_payload(
             _redeem_cloud_token(
                 cloud_api_url=cloud_api_url,
                 token=request.token,
                 cluster=request.cluster,
                 cluster_name=request.cluster_name,
+                location=location,
                 mesh_mode=request.mesh_mode,
             ),
             fallback_cloud_api_url=cloud_api_url,
@@ -869,6 +874,7 @@ class LiveKubernetesClient(KubernetesClient):
             "expectedEndpointPath": payload["expectedEndpointPath"],
             "heartbeatIntervalSeconds": str(payload["heartbeatIntervalSeconds"]),
             "lastConnectedAt": connected_at,
+            **location,
         }
         from .helm import HelmInstaller
 
@@ -3381,15 +3387,41 @@ def _endpoint_app_service_body(
     }
 
 
+def _cloud_host_location() -> dict[str, str]:
+    """Read the configured timezone and its representative city, if named."""
+    region = os.environ.get("INFEROPS_CLOUD_REGION", "").strip(" ")
+    if region and (len(region) > 128 or not region.isprintable()):
+        raise CLIError("INFEROPS_CLOUD_REGION must be a printable name of at most 128 characters")
+    fallback = {"region": region} if region else {}
+    try:
+        name = get_localzone_name()
+        if not name or len(name) > 128 or not re.fullmatch(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*", name):
+            return fallback
+        area = name.partition("/")[0]
+        if area in {"Local", "localtime", "posixrules", "posix", "right"}:
+            return fallback
+        ZoneInfo(name)
+    except (OSError, ValueError, LookupError, RuntimeError):
+        return fallback
+    if not region and area in {
+        "Africa", "America", "Antarctica", "Arctic", "Asia", "Atlantic",
+        "Australia", "Europe", "Indian", "Pacific",
+    }:
+        region = name.rsplit("/", 1)[-1].replace("_", " ")
+    return {"timezone": name, "region": region or "unknown"}
+
+
 def _redeem_cloud_token(
     *,
     cloud_api_url: str,
     token: str,
     cluster: ClusterTarget,
     cluster_name: str | None,
+    location: dict[str, str],
     mesh_mode: str | None,
 ) -> dict[str, Any]:
     body = {
+        **location,
         "clusterName": cluster_name,
         "namespace": cluster.namespace,
         "meshMode": mesh_mode,

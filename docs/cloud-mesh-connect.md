@@ -23,6 +23,15 @@ printf '%s' "$INFEROPS_CLOUD_TOKEN" | \
 to Kubernetes, enables authenticated mesh gateway exposure, and installs the
 persistent cloud agent.
 
+At each connection, the CLI reads the configured IANA timezone on the computer
+running the command. For example, `Africa/Lagos` supplies `Lagos` as the
+default region. This is the timezone’s representative city. For a remote
+cluster, set `INFEROPS_CLOUD_REGION` to its region before connecting.
+The override accepts a printable name of up to 128 characters.
+A timezone such as `UTC` supplies no city. Connection can proceed if the OS
+has no named timezone. InferCloud displays these names under **Clusters**.
+Reconnect with the existing cluster credential to refresh a previous enrollment.
+
 Use a provider API key / agent credential for cluster setup, not a consumer
 inference API key. The CLI calls this credential a bootstrap token. Prefer
 `--token-stdin` or the `INFEROPS_CLOUD_TOKEN` environment variable over passing
